@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <!-- GOOGLE SEARCH VERIFICATION -->
+    <meta name="google-site-verification" content="PASTE_YOUR_GOOGLE_CODE_HERE" />
+
+    <title>SocialCall | Secure P2P</title>
+    
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    
+    <style>
+        :root { --primary: #0084ff; --bg: #0b141a; --panel: #202c33; --danger: #ff4b4b; --success: #00a884; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: white; margin: 0; display: flex; height: 100vh; width: 100vw; overflow: hidden; }
+
+        /* Login */
+        #login-overlay { position: fixed; inset: 0; background: var(--bg); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+        .login-card { background: var(--panel); padding: 40px; border-radius: 20px; width: 90%; max-width: 380px; text-align: center; border: 1px solid rgba(255,255,255,0.1); }
+        .login-card input { width: 85%; padding: 12px; margin: 10px 0; border-radius: 8px; border: 1px solid #334155; background: #2a3942; color: white; outline: none; }
+        .login-card button { width: 90%; padding: 12px; margin-top: 15px; border-radius: 8px; border: none; background: var(--primary); color: white; font-weight: bold; cursor: pointer; }
+
+        /* App Layout */
+        #main-app { display: none; width: 100%; height: 100%; }
+        
+        #video-container { 
+            position: relative; 
+            width: 0; 
+            height: 100%;
+            transition: 0.4s ease; 
+            background: #000; 
+            display: flex; 
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #video-container.active { width: 50%; border-right: 2px solid #333; }
+        
+        .video-grid { height: 100%; display: flex; flex-direction: column; padding: 10px; gap: 10px; box-sizing: border-box; }
+        video { width: 100%; height: calc(50% - 5px); object-fit: cover; border-radius: 12px; background: #1a1a1a; }
+        
+        .controls { 
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); 
+            display: flex; gap: 12px; z-index: 200; padding: 10px 20px; 
+            background: rgba(0, 0, 0, 0.7); border-radius: 50px; backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .ctrl-btn { width: 42px; height: 42px; border-radius: 50%; border: none; cursor: pointer; font-size: 18px; color: white; background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; }
+        .ctrl-btn.off { background: var(--danger) !important; }
+
+        /* Chat Side */
+        .chat-area { flex: 1; display: flex; flex-direction: column; background: #111b21; }
+        header { padding: 15px; background: var(--panel); display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; }
+        #chat-feed { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+        
+        .bubble { padding: 12px; border-radius: 12px; max-width: 80%; font-size: 14px; position: relative; }
+        .bubble img, .bubble video { width: 100%; border-radius: 8px; margin-top: 5px; display: block; }
+        .me { background: #005c4b; align-self: flex-end; border-bottom-right-radius: 2px; }
+        .them { background: #202c33; align-self: flex-start; border-bottom-left-radius: 2px; }
+
+        .input-wrap { padding: 15px; background: var(--panel); display: flex; gap: 10px; align-items: center; }
+        #text-in { flex: 1; background: #2a3942; border: none; padding: 12px; border-radius: 8px; color: white; outline: none; }
+        .send-btn { background: var(--primary); color: white; border: none; padding: 10px 18px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+        .attach-btn { font-size: 20px; cursor: pointer; background: none; border: none; color: #8696a0; }
+    </style>
+</head>
+<body>
+
+    <div id="login-overlay">
+        <div class="login-card">
+            <h2 style="color:var(--primary)">SocialCall</h2>
+            <input type="text" id="user-in" placeholder="Username">
+            <input type="password" id="pass-in" placeholder="Password (12345)">
+            <button onclick="handleLogin()">LOGIN</button>
+            <p id="login-err" style="color:var(--danger); font-size:12px; margin-top:10px"></p>
+        </div>
+    </div>
+
+    <div id="main-app">
+        <div id="video-container">
+            <div class="video-grid">
+                <video id="remote-v" autoplay playsinline></video>
+                <video id="local-v" autoplay muted playsinline style="transform: scaleX(-1);"></video>
+            </div>
+            <div class="controls">
+                <button id="mute-btn" class="ctrl-btn" onclick="toggleMute()">🎤</button>
+                <button id="cam-btn" class="ctrl-btn" onclick="toggleCam()">📹</button>
+                <button class="ctrl-btn off" onclick="endCall()" style="background:var(--danger)">📞</button>
+            </div>
+        </div>
+
+        <div class="chat-area">
+            <header>
+                <div>
+                    <span id="display-user" style="font-weight:bold">User</span>
+                    <br><small style="color:#8696a0">ID: <span id="my-id" onclick="copyID()" style="cursor:pointer; text-decoration: underline;">...</span></small>
+                </div>
+                <div style="display:flex; gap:5px">
+                    <input type="text" id="target-id" placeholder="Friend ID" style="width:100px; background:#2a3942; border:none; color:white; padding:8px; border-radius:5px">
+                    <button onclick="startCall()" style="background:var(--success); color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer">CALL</button>
+                </div>
+            </header>
+
+            <div id="chat-feed"></div>
+
+            <div class="input-wrap">
+                <button class="attach-btn" onclick="document.getElementById('file-in').click()">📎</button>
+                <input type="file" id="file-in" hidden accept="image/*,video/*" onchange="sendFile(this)">
+                <input type="text" id="text-in" placeholder="Message..." onkeypress="if(event.key==='Enter') sendMsg()">
+                <button class="send-btn" onclick="sendMsg()">SEND</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const VALID_PASS = "12345";
+        let username, peer = new Peer(), myStream, currentCall, currentConn;
+        let isMuted = false, isCamOff = false;
+
+        function handleLogin() {
+            const u = document.getElementById('user-in').value;
+            const p = document.getElementById('pass-in').value;
+            if (p === VALID_PASS && u.length >= 2) {
+                username = u;
+                document.getElementById('login-overlay').style.display = 'none';
+                document.getElementById('main-app').style.display = 'flex';
+                document.getElementById('display-user').innerText = username;
+            } else { document.getElementById('login-err').innerText = "Access Denied"; }
+        }
+
+        peer.on('open', id => document.getElementById('my-id').innerText = id);
+        
+        peer.on('call', async call => {
+            if(confirm("Join call?")) {
+                await initCamera();
+                document.getElementById('video-container').classList.add('active');
+                call.answer(myStream);
+                setupCall(call);
+            }
+        });
+
+        peer.on('connection', conn => {
+            currentConn = conn;
+            conn.on('data', d => {
+                if(d.type === 'text') appendMsg(d.u, d.m, 'them');
+                if(d.type === 'file') appendFile(d.u, d.file, d.fileType, 'them');
+            });
+        });
+
+        async function initCamera() {
+            if(!myStream) {
+                myStream = await navigator.mediaDevices.getUserMedia({video: true, audio: true});
+                document.getElementById('local-v').srcObject = myStream;
+            }
+        }
+
+        async function startCall() {
+            const tid = document.getElementById('target-id').value;
+            if(!tid) return alert("Enter ID");
+            await initCamera();
+            document.getElementById('video-container').classList.add('active');
+            const call = peer.call(tid, myStream);
+            setupCall(call);
+            currentConn = peer.connect(tid);
+        }
+
+        function setupCall(call) {
+            currentCall = call;
+            call.on('stream', s => document.getElementById('remote-v').srcObject = s);
+        }
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            myStream.getAudioTracks()[0].enabled = !isMuted;
+            document.getElementById('mute-btn').innerText = isMuted ? "🔇" : "🎤";
+            document.getElementById('mute-btn').classList.toggle('off', isMuted);
+        }
+
+        function toggleCam() {
+            isCamOff = !isCamOff;
+            myStream.getVideoTracks()[0].enabled = !isCamOff;
+            document.getElementById('cam-btn').innerText = isCamOff ? "🚫" : "📹";
+            document.getElementById('cam-btn').classList.toggle('off', isCamOff);
+        }
+
+        function endCall() {
+            if(currentCall) currentCall.close();
+            document.getElementById('video-container').classList.remove('active');
+            document.getElementById('remote-v').srcObject = null;
+        }
+
+        function sendMsg() {
+            const msg = document.getElementById('text-in').value;
+            if(!msg || !currentConn) return;
+            currentConn.send({type: 'text', u: username, m: msg});
+            appendMsg(username, msg, 'me');
+            document.getElementById('text-in').value = "";
+        }
+
+        function sendFile(input) {
+            const file = input.files[0];
+            const reader = new FileReader();
+            reader.onload = () => {
+                const type = file.type.startsWith('image') ? 'img' : 'vid';
+                currentConn.send({type: 'file', u: username, file: reader.result, fileType: type});
+                appendFile(username, reader.result, type, 'me');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function appendMsg(u, m, w) {
+            const b = document.createElement('div');
+            b.className = `bubble ${w}`;
+            b.innerHTML = `<small style="opacity:0.5">${u}</small><br>${m}`;
+            document.getElementById('chat-feed').appendChild(b);
+            document.getElementById('chat-feed').scrollTop = document.getElementById('chat-feed').scrollHeight;
+        }
+
+        function appendFile(u, s, t, w) {
+            const b = document.createElement('div');
+            b.className = `bubble ${w}`;
+            const content = t === 'img' ? `<img src="${s}">` : `<video src="${s}" controls></video>`;
+            b.innerHTML = `<small style="opacity:0.5">${u}</small>${content}`;
+            document.getElementById('chat-feed').appendChild(b);
+            document.getElementById('chat-feed').scrollTop = document.getElementById('chat-feed').scrollHeight;
+        }
+
+        function copyID() {
+            navigator.clipboard.writeText(document.getElementById('my-id').innerText);
+            alert("ID Copied!");
+        }
+    </script>
+</body>
+</html>
